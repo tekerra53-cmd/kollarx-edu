@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KollraX Edu</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --blue:#1553c7; --blue-d:#0e3a8c; --green:#16a36a; --ink:#16202e; --mute:#64748b; --line:#e3e8f0; --bg:#f6f8fc; --red:#c8323c; --amber:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Montserrat, system-ui, sans-serif; color:var(--ink); background:var(--bg); font-size:14px; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:12px 20px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header b { color:var(--blue); font-size:18px; } header b i { color:var(--green); font-style:normal; }
+  nav { display:flex; gap:4px; flex-wrap:wrap; flex:1; }
+  nav button { background:none; border:0; padding:8px 12px; border-radius:6px; font:inherit; font-weight:500; color:var(--mute); cursor:pointer; }
+  nav button.on { background:#e8effc; color:var(--blue); }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  h2 { font-size:18px; margin:0 0 14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; overflow-x:auto; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-bottom:16px; }
+  .tile { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .tile span { color:var(--mute); font-size:12px; display:block; } .tile strong { font-size:26px; }
+  table { width:100%; border-collapse:collapse; } th { text-align:left; color:var(--mute); font-size:12px; font-weight:600; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  input, select { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button.b { font:inherit; font-weight:600; background:var(--blue); color:#fff; border:0; border-radius:6px; padding:8px 14px; cursor:pointer; }
+  button.b.ghost { background:#fff; color:var(--blue); border:1px solid var(--blue); } button.b.sm { padding:4px 8px; font-size:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .pill { padding:2px 8px; border-radius:99px; font-size:12px; font-weight:600; background:#eef2f7; color:var(--mute); }
+  .pill.present, .pill.online, .pill.active, .pill.sent { background:#e3f6ed; color:var(--green); }
+  .pill.late { background:#fdf3dc; color:var(--amber); } .pill.absent, .pill.offline, .pill.disabled, .pill.failed, .pill.lost { background:#fde8e9; color:var(--red); }
+  #login { max-width:360px; margin:12vh auto; } #login input { width:100%; margin-bottom:10px; }
+  #msg { position:fixed; bottom:16px; right:16px; background:var(--ink); color:#fff; padding:10px 14px; border-radius:8px; display:none; max-width:420px; white-space:pre-wrap; }
+  .mute { color:var(--mute); } code { background:#eef2f7; padding:2px 6px; border-radius:4px; word-break:break-all; white-space:normal; }
+</style>
+</head>
+<body>
+<div id="app"></div><div id="msg"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+// h() builds DOM with textContent only, so names typed by schools can never run as HTML.
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v); }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k.nodeType ? k : String(k));
+  return e;
+}
+const pill = (s) => h('span', { class: `pill ${s}` }, String(s).replace('_', ' '));
+const time = (d) => d ? new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }) : '';
+const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((x) => h('th', {}, x)))), h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c)))) : h('tr', {}, h('td', { colspan: head.length, class: 'mute' }, 'Nothing yet'))));
+let toastT; const toast = (m) => { const e = $('#msg'); e.textContent = m; e.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => e.style.display = 'none', 6000); };
+
+let token = sessionStorage.getItem('kx_token'), me = null, tab = 'Dashboard', timer = null, actingSchool = sessionStorage.getItem('kx_school') || '';
+async function api(method, url, body) {
+  const headers = { authorization: `Bearer ${token}` };
+  if (body) headers['content-type'] = 'application/json';
+  if (me?.role === 'super_admin' && actingSchool) headers['x-school-id'] = actingSchool;
+  const r = await fetch('/api' + url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { logout(); throw new Error('Signed out'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const m = j.error + (j.issues ? '\n' + j.issues.join('\n') : ''); toast(m); throw new Error(m); }
+  return j;
+}
+async function download(url, name) {
+  const r = await fetch('/api' + url, { headers: { authorization: `Bearer ${token}`, ...(actingSchool && me.role === 'super_admin' ? { 'x-school-id': actingSchool } : {}) } });
+  if (!r.ok) return toast('Export failed');
+  const a = h('a', { href: URL.createObjectURL(await r.blob()), download: name }); a.click();
+}
+function logout() { token = null; me = null; sessionStorage.clear(); render(); }
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+
+const views = {
+  async Dashboard(root) {
+    const draw = async () => {
+      const d = await api('GET', '/dashboard/today'); const t = d.totals;
+      root.replaceChildren(h('h2', {}, `Today, ${d.day}`),
+        h('div', { class: 'tiles' }, [['Registered', t.registered], ['Present', t.present], ['Not in / absent', t.absent], ['Late', t.late], ['Left early', t.early_departures], ['Attendance', t.attendance_pct + '%']].map(([a, b]) => h('div', { class: 'tile' }, h('span', {}, a), h('strong', {}, b)))),
+        h('div', { class: 'card' }, h('h2', {}, 'By class'), table(['Class', 'Registered', 'Present', 'Late', 'Excused', 'Checked out'], d.by_class.map((c) => [c.class, c.registered, c.present, c.late, c.excused, c.checked_out]))),
+        h('div', { class: 'card' }, h('h2', {}, 'Latest taps'), table(['Time', 'Student', 'Event', 'Reader'], d.recent.map((r) => [time(r.tapped_at), r.full_name, pill(r.outcome), r.reader]))));
+    };
+    await draw(); timer = setInterval(() => draw().catch(() => {}), 5000);
+  },
+  async Students(root) {
+    const [students, classes] = await Promise.all([api('GET', '/students'), api('GET', '/classes')]);
+    const admin = ['school_admin', 'super_admin'].includes(me.role);
+    const f = { no: h('input', { placeholder: 'Student no' }), name: h('input', { placeholder: 'Full name' }), cls: h('select', {}, h('option', { value: '' }, 'Class'), classes.map((c) => h('option', { value: c.id }, c.name))), g: h('input', { placeholder: 'Guardian name' }), ph: h('input', { placeholder: 'Guardian phone' }), em: h('input', { placeholder: 'Guardian email' }) };
+    const add = async () => { await api('POST', '/students', { student_no: f.no.value, full_name: f.name.value, class_id: f.cls.value || null, guardian: f.g.value ? { full_name: f.g.value, phone: f.ph.value || null, email: f.em.value || null } : undefined }); go(); };
+    const file = h('input', { type: 'file', accept: '.csv,.xlsx' });
+    const imp = async () => {
+      const fl = file.files[0]; if (!fl) return toast('Choose a CSV or Excel file');
+      const body = fl.name.endsWith('.xlsx') ? { xlsx_base64: btoa(String.fromCharCode(...new Uint8Array(await fl.arrayBuffer()))) } : { csv: await fl.text() };
+      const r = await api('POST', '/students/import', body);
+      toast(r.errors.length ? 'Nothing imported:\n' + r.errors.join('\n') : `${r.imported} students imported`); if (r.imported) go();
+    };
+    const card = async (s) => { const uid = prompt(`Card UID for ${s.full_name} (tap it on a reader set to type the UID, or enter it)`, s.card_uid || ''); if (!uid) return;
+      try { await api('PUT', `/students/${s.id}/card`, { uid }); } catch (e) { if (/reassign/.test(e.message) && confirm(e.message + '\n\nMove the card to this student?')) await api('PUT', `/students/${s.id}/card`, { uid, reassign: true }); else return; } go(); };
+    const cname = h('input', { placeholder: 'New class name' });
+    root.append(h('h2', {}, `Students (${students.length})`),
+      admin && h('div', { class: 'card' }, h('div', { class: 'row' }, Object.values(f), h('button', { class: 'b', onclick: add }, 'Add student')),
+        h('div', { class: 'row' }, file, h('button', { class: 'b ghost', onclick: imp }, 'Bulk upload'), h('span', { class: 'mute' }, 'Columns: student_no, full_name, class, guardian_name, guardian_phone, guardian_email')),
+        h('div', { class: 'row' }, cname, h('button', { class: 'b ghost', onclick: async () => { await api('POST', '/classes', { name: cname.value }); go(); } }, 'Add class'))),
+      h('div', { class: 'card' }, table(['No', 'Name', 'Class', 'Status', 'Card', ''], students.map((s) => [s.student_no, s.full_name, s.class || '', pill(s.status), s.card_uid ? h('span', {}, h('code', {}, s.card_uid), ' ', s.card_status !== 'active' ? pill(s.card_status) : '') : h('span', { class: 'mute' }, 'none'), admin && h('button', { class: 'b sm ghost', onclick: () => card(s) }, s.card_uid ? 'Replace card' : 'Assign card')]))));
+  },
+  async Attendance(root) {
+    const day = h('input', { type: 'date', value: today() });
+    const body = h('div', { class: 'card' });
+    const canEdit = me.role !== 'teacher';
+    const fix = async (r) => { const status = prompt(`Status for ${r.full_name}: present, late, absent or excused`, r.status === 'not_recorded' ? 'present' : r.status); if (!status) return; const reason = prompt('Reason for the manual change (recorded in the audit trail)'); if (!reason) return; await api('PUT', `/attendance/${r.student_id}/${day.value}`, { status, reason }); load(); };
+    const load = async () => { const d = await api('GET', `/attendance?day=${day.value}`); body.replaceChildren(table(['No', 'Name', 'Class', 'Status', 'In', 'Out', 'Source', ''], d.rows.map((r) => [r.student_no, r.full_name, r.class || '', h('span', {}, pill(r.status), r.early_departure ? pill('left early') : ''), time(r.check_in_at), time(r.check_out_at), r.source || '', canEdit && h('button', { class: 'b sm ghost', onclick: () => fix(r) }, 'Correct')]))); };
+    day.addEventListener('change', load);
+    root.append(h('h2', {}, 'Attendance'), h('div', { class: 'row' }, day), body); await load();
+  },
+  async Readers(root) {
+    const readers = await api('GET', '/readers'); const admin = me.role !== 'attendance_officer';
+    const n = h('input', { placeholder: 'Reader name' }), l = h('input', { placeholder: 'Location, e.g. Main gate' }), m = h('input', { placeholder: 'Model' });
+    const out = h('div');
+    const add = async () => { const r = await api('POST', '/readers', { name: n.value, location: l.value || null, model: m.value || null });
+      out.replaceChildren(h('div', { class: 'card' }, h('b', {}, 'Copy these into the reader now. The secret is not shown again.'), h('p', {}, 'READER_ID=', h('code', {}, r.id)), h('p', {}, 'READER_SECRET=', h('code', {}, r.secret)))); };
+    const toggle = async (r) => { if (r.status === 'active' && !confirm(`Disable ${r.name}? It will be rejected immediately.`)) return; await api('PATCH', `/readers/${r.id}`, { status: r.status === 'active' ? 'disabled' : 'active' }); go(); };
+    const act = h('div');
+    const activity = async (r) => { const a = await api('GET', `/readers/${r.id}/activity`); act.replaceChildren(h('div', { class: 'card' }, h('h2', {}, `${r.name}: recent taps`), table(['Tapped', 'Received', 'Card', 'Student', 'Outcome'], a.taps.map((t) => [new Date(t.tapped_at).toLocaleString('en-GB'), time(t.received_at), t.card_uid, t.full_name || '', pill(t.outcome)])))); };
+    root.append(h('h2', {}, 'Readers'), admin && h('div', { class: 'card' }, h('div', { class: 'row' }, n, l, m, h('button', { class: 'b', onclick: add }, 'Register reader'))), out,
+      h('div', { class: 'card' }, table(['Name', 'Location', 'Model', 'Link', 'Status', 'Last sync', ''], readers.map((r) => [r.name, r.location || '', r.model || '', pill(r.online ? 'online' : 'offline'), pill(r.status), r.last_sync_at ? new Date(r.last_sync_at).toLocaleString('en-GB') : 'never', h('span', {}, h('button', { class: 'b sm ghost', onclick: () => activity(r) }, 'Activity'), ' ', admin && h('button', { class: 'b sm ghost', onclick: () => toggle(r) }, r.status === 'active' ? 'Disable' : 'Enable'))]))), act);
+  },
+  async Reports(root) {
+    const from = h('input', { type: 'date', value: today().slice(0, 8) + '01' }), to = h('input', { type: 'date', value: today() });
+    const group = h('select', {}, ['class', 'day', 'month', 'student'].map((g) => h('option', {}, g)));
+    const body = h('div', { class: 'card' });
+    const load = async () => { const rows = await api('GET', `/reports/summary?from=${from.value}&to=${to.value}&group=${group.value}`); body.replaceChildren(table([group.value, 'Present', 'Late', 'Absent', 'Excused', 'Left early', 'Attendance %'], rows.map((r) => [r.key, r.present, r.late, r.absent, r.excused, r.early_departures, r.attendance_pct]))); };
+    const ex = (f) => download(`/reports/export?from=${from.value}&to=${to.value}&format=${f}`, `attendance_${from.value}_${to.value}.${f}`);
+    root.append(h('h2', {}, 'Reports'), h('div', { class: 'row' }, from, to, group, h('button', { class: 'b', onclick: load }, 'Run'), h('button', { class: 'b ghost', onclick: () => ex('xlsx') }, 'Excel'), h('button', { class: 'b ghost', onclick: () => ex('pdf') }, 'PDF')), body); await load();
+  },
+  async Messages(root) {
+    const rows = await api('GET', `/notifications?day=${today()}`);
+    root.append(h('h2', {}, 'Parent messages today'), h('div', { class: 'card' }, table(['Student', 'Event', 'Channel', 'To', 'Status', 'Message'], rows.map((n) => [n.full_name, n.event, n.channel, n.to_addr, pill(n.status), n.body]))));
+  },
+  async Platform(root) {
+    const [stats, schools, plans] = await Promise.all([api('GET', '/platform/stats'), api('GET', '/platform/schools'), api('GET', '/platform/plans')]);
+    const f = { name: h('input', { placeholder: 'School name' }), slug: h('input', { placeholder: 'slug' }), plan: h('select', {}, plans.map((p) => h('option', { value: p.id }, `${p.name} (${p.student_limit})`))), an: h('input', { placeholder: 'Admin name' }), ae: h('input', { placeholder: 'Admin email' }), ap: h('input', { placeholder: 'Admin password (10+)', type: 'password' }) };
+    const add = async () => { await api('POST', '/platform/schools', { name: f.name.value, slug: f.slug.value, plan_id: Number(f.plan.value), admin: { name: f.an.value, email: f.ae.value, password: f.ap.value } }); go(); };
+    const set = async (s, status) => { await api('PATCH', `/platform/schools/${s.id}`, { status }); go(); };
+    const open = (s) => { actingSchool = s.id; sessionStorage.setItem('kx_school', s.id); tab = 'Dashboard'; render(); };
+    root.append(h('h2', {}, 'Platform'), h('div', { class: 'tiles' }, Object.entries(stats).map(([k, v]) => h('div', { class: 'tile' }, h('span', {}, k.replaceAll('_', ' ')), h('strong', {}, v)))),
+      h('div', { class: 'card' }, h('div', { class: 'row' }, Object.values(f), h('button', { class: 'b', onclick: add }, 'Create school'))),
+      h('div', { class: 'card' }, table(['School', 'Plan', 'Students', 'Readers', 'Status', ''], schools.map((s) => [s.name, s.plan, `${s.students}/${s.student_limit}`, s.readers, pill(s.status), h('span', {}, h('button', { class: 'b sm ghost', onclick: () => open(s) }, 'Open'), ' ', h('button', { class: 'b sm ghost', onclick: () => set(s, s.status === 'active' ? 'suspended' : 'active') }, s.status === 'active' ? 'Suspend' : 'Activate'))]))));
+  },
+};
+function tabsFor() {
+  if (me.role === 'super_admin') return actingSchool ? ['Platform', 'Dashboard', 'Students', 'Attendance', 'Readers', 'Reports', 'Messages'] : ['Platform'];
+  if (me.role === 'teacher') return ['Dashboard', 'Students', 'Attendance', 'Reports'];
+  return ['Dashboard', 'Students', 'Attendance', 'Readers', 'Reports', 'Messages'];
+}
+const go = () => render();
+async function render() {
+  clearInterval(timer);
+  const app = $('#app');
+  if (!token) {
+    const e = h('input', { placeholder: 'Email', type: 'email' }), p = h('input', { placeholder: 'Password', type: 'password' });
+    const submit = async () => { const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: e.value, password: p.value }) }); const j = await r.json(); if (!r.ok) return toast(j.error); token = j.token; sessionStorage.setItem('kx_token', token); render(); };
+    p.addEventListener('keydown', (ev) => ev.key === 'Enter' && submit());
+    return app.replaceChildren(h('div', { id: 'login', class: 'card' }, h('h2', {}, 'KollraX Edu'), e, p, h('button', { class: 'b', onclick: submit }, 'Sign in')));
+  }
+  try { me = me || await api('GET', '/me'); } catch { return; }
+  const tabs = tabsFor(); if (!tabs.includes(tab)) tab = tabs[0];
+  const root = h('main');
+  app.replaceChildren(h('header', {}, h('b', {}, 'KollraX ', h('i', {}, 'Edu')), h('nav', {}, tabs.map((t) => h('button', { class: t === tab ? 'on' : '', onclick: () => { tab = t; render(); } }, t))), h('span', { class: 'mute' }, `${me.name} · ${me.school_name || 'Platform'}`), h('button', { class: 'b sm ghost', onclick: logout }, 'Sign out')), root);
+  try { await views[tab](root); } catch (e) { root.append(h('p', { class: 'mute' }, e.message)); }
+}
+render();
+</script>
+</body>
+</html>
