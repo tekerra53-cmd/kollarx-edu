@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/portal-app.js';
 
 // Keep one initialized Fastify instance per warm Vercel function instance.
 const appPromise = buildApp();
