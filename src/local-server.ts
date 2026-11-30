@@ -1,4 +1,4 @@
-import { buildApp } from './app.js';
+import { buildApp } from './portal-app.js';
 import { config, migrate } from './core.js';
 import { closeDueDays } from './engine.js';
 import { processQueue } from './notify.js';
