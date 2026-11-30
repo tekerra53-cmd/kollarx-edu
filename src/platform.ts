@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit, config, defaultSettings, hashPassword, HttpError, pool, q, tx } from './core.js';
-import { guard } from './app.js';
+import { guard } from './portal-app.js';
 
 /** KollraX team only. */
 export async function platformRoutes(app: FastifyInstance) {

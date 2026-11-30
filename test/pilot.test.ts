@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { defaultSettings, hashPassword, hmacHex, localParts, migrate, pool, q } from '../src/core.js';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/portal-app.js';
 import { closeDay } from '../src/engine.js';
 import { processQueue } from '../src/notify.js';
 

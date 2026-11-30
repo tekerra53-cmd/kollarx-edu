@@ -4,7 +4,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { audit, config, hashPassword, HttpError, localParts, newSecret, normalizeUid, pool, q, seal, tx, withDefaults } from './core.js';
-import { inSchool, type Ctx } from './app.js';
+import { inSchool, type Ctx } from './portal-app.js';
 import { loadSchool } from './engine.js';
 
 const ADMIN = inSchool('school_admin');

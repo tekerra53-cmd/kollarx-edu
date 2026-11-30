@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import { localParts, pool, q } from './core.js';
-import { inSchool } from './app.js';
+import { inSchool } from './portal-app.js';
 import { loadSchool } from './engine.js';
 import { classScope } from './routes.js';
 

@@ -17,7 +17,7 @@ npm test                             # needs DATABASE_URL pointing at a throwawa
 
 ## Deploy: Supabase + Vercel
 
-The API is ready for Vercel's Node.js runtime and the `web/` portal is included in its function bundle. Do not
+Vercel detects `src/server.ts` as the Fastify entrypoint, and the `web/` portal is included in its function bundle. Do not
 put the database password or application keys in Git; configure them as environment variables in Vercel instead.
 
 1. Create a Supabase project in a region close to your schools. In **Connect**, copy the **Transaction pooler**
@@ -28,8 +28,8 @@ put the database password or application keys in Git; configure them as environm
 3. Before the first deploy, point a local `.env` temporarily at the Supabase database and run `npm run seed`.
    It applies `migrations/001_init.sql`, creates the pilot accounts, and prints the initial password. Use a direct
    connection for this one-off migration when available; Supabase recommends direct connections for migrations.
-4. Import this repository into Vercel. Vercel detects `api/index.ts`; `vercel.json` sends API, reader, portal, and
-   health-check requests to it. On Vercel Hobby, the protected maintenance route runs once daily at midnight UTC;
+4. Import this repository into Vercel. Vercel routes API, reader, portal, and health-check requests through the
+   Fastify app. On Vercel Hobby, the protected maintenance route runs once daily at midnight UTC;
    queued notifications and absent-day closing can therefore be delayed. Upgrade to Vercel Pro and change the
    schedule in `vercel.json` to `*/5 * * * *` before a school relies on timely parent notifications.
 
@@ -51,7 +51,7 @@ READER_ID=... READER_SECRET=... node reader-agent/agent.mjs --stdin
 |---|---|
 | `migrations/001_init.sql` | Full schema |
 | `src/core.ts` | Config, DB, crypto, time, audit |
-| `src/app.ts` | Auth, role guard, reader device API |
+| `src/portal-app.ts` | Auth, role guard, reader device API |
 | `src/engine.ts` | Attendance engine |
 | `src/notify.ts` | Notification outbox, Termii SMS, SMTP email |
 | `src/routes.ts` | School, staff, students, cards, readers, attendance |
