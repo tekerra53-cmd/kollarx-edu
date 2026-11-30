@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
-import fastifyStatic from '@fastify/static';
+import fs from 'node:fs';
 import path from 'node:path';
 import { z, ZodError } from 'zod';
 import { config, HttpError, hmacHex, pool, q, safeEqualHex, unseal, verifyPassword } from './core.js';
@@ -152,6 +152,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     const [notifications] = await Promise.all([processQueue(), closeDueDays()]);
     return { ok: true, notifications };
   });
-  await app.register(fastifyStatic, { root: path.resolve('web') });
+  app.get('/', async (_req, reply) => {
+    return reply.type('text/html; charset=utf-8').send(fs.readFileSync(path.resolve('web/index.html'), 'utf8'));
+  });
   return app;
 }
