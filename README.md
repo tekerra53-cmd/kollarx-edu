@@ -29,7 +29,9 @@ put the database password or application keys in Git; configure them as environm
    It applies `migrations/001_init.sql`, creates the pilot accounts, and prints the initial password. Use a direct
    connection for this one-off migration when available; Supabase recommends direct connections for migrations.
 4. Import this repository into Vercel. Vercel detects `api/index.ts`; `vercel.json` sends API, reader, portal, and
-   health-check requests to it. The protected maintenance route runs every five minutes on production deployments.
+   health-check requests to it. On Vercel Hobby, the protected maintenance route runs once daily at midnight UTC;
+   queued notifications and absent-day closing can therefore be delayed. Upgrade to Vercel Pro and change the
+   schedule in `vercel.json` to `*/5 * * * *` before a school relies on timely parent notifications.
 
 For Vercel, use the Supabase transaction pooler—not the direct database URL—and keep the database password only in
 Vercel/Supabase. The application connects with one pooled connection per warm serverless instance.
