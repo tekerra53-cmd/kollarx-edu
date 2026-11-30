@@ -15,6 +15,25 @@ npm start                            # API and portal on http://localhost:3000 (
 npm test                             # needs DATABASE_URL pointing at a throwaway database: it is wiped
 ```
 
+## Deploy: Supabase + Vercel
+
+The API is ready for Vercel's Node.js runtime and the `web/` portal is included in its function bundle. Do not
+put the database password or application keys in Git; configure them as environment variables in Vercel instead.
+
+1. Create a Supabase project in a region close to your schools. In **Connect**, copy the **Transaction pooler**
+   connection string (port `6543`) and append `?workaround=supabase-pooler.vercel`.
+2. Set `DATABASE_URL` to that value in Vercel, along with `DATABASE_SSL=require`, `JWT_SECRET`, `APP_KEY`, and
+   `CRON_SECRET`. Generate each secret with `openssl rand -hex 32`. Also set the notification variables only when
+   a real Termii/SMTP account is ready; leaving both drivers as `log` is safe for the first deployment.
+3. Before the first deploy, point a local `.env` temporarily at the Supabase database and run `npm run seed`.
+   It applies `migrations/001_init.sql`, creates the pilot accounts, and prints the initial password. Use a direct
+   connection for this one-off migration when available; Supabase recommends direct connections for migrations.
+4. Import this repository into Vercel. Vercel detects `api/index.ts`; `vercel.json` sends API, reader, portal, and
+   health-check requests to it. The protected maintenance route runs every five minutes on production deployments.
+
+For Vercel, use the Supabase transaction pooler—not the direct database URL—and keep the database password only in
+Vercel/Supabase. The application connects with one pooled connection per warm serverless instance.
+
 Pilot walk-through: sign in as the school admin, add students (or bulk upload), assign a card to each,
 register a reader under Readers, copy the ID and secret, then on the gate machine:
 

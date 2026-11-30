@@ -26,7 +26,15 @@ if (env.NODE_ENV === 'production' && (config.jwtSecret.startsWith('dev-only') ||
 
 // ---------- database ----------
 pg.types.setTypeParser(1082, (v) => v); // keep DATE as 'YYYY-MM-DD' string
-export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+// A serverless deployment can create many warm instances. Keep each instance to one
+// connection when Vercel is used, and require TLS for the Supabase pooler.
+const isServerless = env.VERCEL === '1';
+const usesSupabase = /(^|\.)supabase\.co(?::|\/|$)/.test(config.databaseUrl);
+export const pool = new pg.Pool({
+  connectionString: config.databaseUrl,
+  max: isServerless ? 1 : 10,
+  ssl: usesSupabase || env.DATABASE_SSL === 'require' ? { rejectUnauthorized: true } : undefined,
+});
 export type Db = pg.Pool | pg.PoolClient;
 
 export async function q<T extends pg.QueryResultRow = any>(db: Db, text: string, params: unknown[] = []): Promise<T[]> {

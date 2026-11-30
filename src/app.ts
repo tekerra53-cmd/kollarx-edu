@@ -9,6 +9,8 @@ import { ingestBatch } from './engine.js';
 import { schoolRoutes } from './routes.js';
 import { platformRoutes } from './platform.js';
 import { reportRoutes } from './reports.js';
+import { closeDueDays } from './engine.js';
+import { processQueue } from './notify.js';
 
 export type Role = 'super_admin' | 'school_admin' | 'attendance_officer' | 'teacher' | 'parent';
 export interface Ctx { userId: string; role: Role; schoolId: string; classIds: string[] | null }
@@ -144,6 +146,12 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(schoolRoutes, { prefix: '/api' });
   await app.register(reportRoutes, { prefix: '/api' });
   app.get('/healthz', async () => ({ ok: true }));
+  app.get('/api/cron/maintenance', async (req, reply) => {
+    const expected = process.env.CRON_SECRET;
+    if (!expected || req.headers.authorization !== `Bearer ${expected}`) return reply.code(401).send({ error: 'Unauthorized' });
+    const [notifications] = await Promise.all([processQueue(), closeDueDays()]);
+    return { ok: true, notifications };
+  });
   await app.register(fastifyStatic, { root: path.resolve('web') });
   return app;
 }

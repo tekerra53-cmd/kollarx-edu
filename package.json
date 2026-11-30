@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "description": "KollraX Edu — NFC school attendance platform",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "start": "tsx src/server.ts",
-    "seed": "tsx scripts/seed.ts",
+    "dev": "tsx --env-file=.env watch src/server.ts",
+    "start": "tsx --env-file=.env src/server.ts",
+    "seed": "tsx --env-file=.env scripts/seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "NODE_ENV=test tsx --test test/*.test.ts",
     "simulate": "node reader-agent/agent.mjs --stdin"
