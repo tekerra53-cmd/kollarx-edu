@@ -15,26 +15,31 @@ npm start                            # API and portal on http://localhost:3000 (
 npm test                             # needs DATABASE_URL pointing at a throwaway database: it is wiped
 ```
 
-## Deploy: Supabase + Vercel
+## Deploy: Cloudflare Workers + Supabase
 
-Vercel detects `src/server.ts` as the Fastify entrypoint, and the `web/` portal is included in its function bundle. Do not
-put the database password or application keys in Git; configure them as environment variables in Vercel instead.
+The Worker entrypoint is `src/server.ts`. Fastify runs on `workerd` through the Node
+HTTP server bridge (`cloudflare:node`), so the real Fastify app and its plugins are reused.
+Do not put the database password or application keys in Git; configure them as secrets.
 
-1. Create a Supabase project in a region close to your schools. In **Connect**, copy the **Transaction pooler**
-   connection string (port `6543`) and append `?workaround=supabase-pooler.vercel`.
-2. Set `DATABASE_URL` to that value in Vercel, along with `DATABASE_SSL=require`, `JWT_SECRET`, `APP_KEY`, and
-   `CRON_SECRET`. Generate each secret with `openssl rand -hex 32`. Also set the notification variables only when
-   a real Termii/SMTP account is ready; leaving both drivers as `log` is safe for the first deployment.
-3. Before the first deploy, point a local `.env` temporarily at the Supabase database and run `npm run seed`.
-   It applies `migrations/001_init.sql`, creates the pilot accounts, and prints the initial password. Use a direct
-   connection for this one-off migration when available; Supabase recommends direct connections for migrations.
-4. Import this repository into Vercel. Vercel routes API, reader, portal, and health-check requests through the
-   Fastify app. On Vercel Hobby, the protected maintenance route runs once daily at midnight UTC;
-   queued notifications and absent-day closing can therefore be delayed. Upgrade to Vercel Pro and change the
-   schedule in `vercel.json` to `*/5 * * * *` before a school relies on timely parent notifications.
+1. Create a Supabase project in a region close to your schools. In **Connect**, copy the
+   **Transaction pooler** connection string (port `6543`).
+2. Install Wrangler and authenticate: `npm i -D wrangler` then `npx wrangler login`.
+3. Set the secrets (`npx wrangler secret put <NAME>`): `DATABASE_URL` (the Supabase pooler
+   string), `JWT_SECRET`, `APP_KEY`, and `CRON_SECRET`. Generate each secret with
+   `openssl rand -hex 32`. Optionally set `DATABASE_SSL=require`. Notification variables are
+   only needed when a real Termii/SMTP account is ready; leaving both drivers as `log` is safe.
+4. Apply the schema once with a direct (non-pooled) connection: point a local `.env`
+   `DATABASE_URL` at Supabase and run `npm run seed`. It applies `migrations/001_init.sql`,
+   creates the pilot accounts, and prints the initial password.
+5. Deploy: `npm run cf:deploy` (or `npx wrangler deploy`). The Worker is served at
+   `<name>.<subdomain>.workers.dev`. The `scheduled` cron runs every 5 minutes to send queued
+   notifications and close absent days.
+6. Local Worker preview: `npm run cf:dev` (reads secrets from `.dev.vars`).
 
-For Vercel, use the Supabase transaction pooler—not the direct database URL—and keep the database password only in
-Vercel/Supabase. The application connects with one pooled connection per warm serverless instance.
+Regenerate the bundled portal after editing `web/index.html`: `npm run bundle:web`.
+The application connects with one pooled connection per warm isolate. For heavy production
+traffic, add a Hyperdrive binding (`HYPERDRIVE`) and the Worker will use its connection string
+automatically.
 
 Pilot walk-through: sign in as the school admin, add students (or bulk upload), assign a card to each,
 register a reader under Readers, copy the ID and secret, then on the gate machine:
