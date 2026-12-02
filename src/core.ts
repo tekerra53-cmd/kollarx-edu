@@ -1,4 +1,5 @@
-import pg from 'pg';
+import postgres, { type Sql } from 'postgres';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,35 +26,63 @@ if (env.NODE_ENV === 'production' && (config.jwtSecret.startsWith('dev-only') ||
 }
 
 // ---------- database ----------
-pg.types.setTypeParser(1082, (v) => v); // keep DATE as 'YYYY-MM-DD' string
-// A serverless deployment can create many warm instances. Keep each instance to one
-// connection when Vercel is used, and require TLS for the Supabase pooler.
-const isServerless = env.VERCEL === '1';
+// postgres.js speaks the Postgres protocol over Hyperdrive's TCP socket. On Workers a
+// TCP connection belongs to the request context that opened it: reusing a pooled
+// connection in a later request triggers "promise resolved from a different request
+// context" and the socket is closed (CONNECTION_CLOSED). So on serverless we open a
+// fresh connection per request (via AsyncLocalStorage) and close it when the request
+// ends; cold connects are reliable, cross-request reuse is not. A non-serverless
+// process (local server, scripts, tests, cron) uses one shared pool. DATE (1082) is
+// returned as a 'YYYY-MM-DD' string by default, matching the previous pg behaviour.
+const isWorkers = typeof (globalThis as any).navigator !== 'undefined' && /Cloudflare/.test(String((globalThis as any).navigator.userAgent));
+const isServerless = env.VERCEL === '1' || env.WORKERS === '1' || isWorkers;
 const usesSupabase = /(^|\.)supabase\.co(?::|\/|$)/.test(config.databaseUrl);
-export const pool = new pg.Pool({
-  connectionString: config.databaseUrl,
-  max: isServerless ? 1 : 10,
-  ssl: usesSupabase || env.DATABASE_SSL === 'require' ? { rejectUnauthorized: true } : undefined,
-});
-export type Db = pg.Pool | pg.PoolClient;
 
-export async function q<T extends pg.QueryResultRow = any>(db: Db, text: string, params: unknown[] = []): Promise<T[]> {
+export function makeSql(connectionString = config.databaseUrl): Sql {
+  return postgres(connectionString, {
+    max: isServerless ? 5 : 10,
+    idle_timeout: isServerless ? 1 : 20,
+    connect_timeout: 30,
+    ssl: usesSupabase || env.DATABASE_SSL === 'require' ? 'require' : undefined,
+    onnotice: () => {},
+  });
+}
+
+/** Shared connection for non-request contexts (local server, scripts, cron, tests). */
+export const sql = makeSql();
+/** Per-request connection store; server.ts runs each fetch inside this. */
+export const requestSql = new AsyncLocalStorage<Sql>();
+const currentSql = (): Sql => requestSql.getStore() ?? sql;
+
+/** Minimal query interface shared by the pool and by transactions, so call sites
+ *  (q/db.query) work unchanged with either a pooled or a transactional handle. */
+export interface Db {
+  query<R = any>(text: string, params?: unknown[]): Promise<{ rows: R[]; rowCount: number | null }>;
+  end?(): Promise<void>;
+}
+
+export const pool: Db & { end(): Promise<void> } = {
+  query: async (text, params = []) => {
+    const rows = (await (currentSql().unsafe as any)(text, params)) as any[];
+    return { rows, rowCount: rows ? rows.length : 0 };
+  },
+  end: () => sql.end(),
+};
+
+export async function q<T = any>(db: Db, text: string, params: unknown[] = []): Promise<T[]> {
   return (await db.query<T>(text, params)).rows;
 }
 
-export async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
-  const c = await pool.connect();
-  try {
-    await c.query('begin');
-    const out = await fn(c);
-    await c.query('commit');
-    return out;
-  } catch (e) {
-    await c.query('rollback');
-    throw e;
-  } finally {
-    c.release();
-  }
+export async function tx<T>(fn: (c: Db) => Promise<T>): Promise<T> {
+  return currentSql().begin(async (t) => {
+    const c: Db = {
+      query: async (text, params = []) => {
+        const rows = (await (t.unsafe as any)(text, params)) as any[];
+        return { rows, rowCount: rows ? rows.length : 0 };
+      },
+    };
+    return fn(c);
+  });
 }
 
 export async function migrate(dir = path.resolve('migrations')) {

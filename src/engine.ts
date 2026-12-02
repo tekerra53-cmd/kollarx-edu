@@ -1,5 +1,4 @@
-import type pg from 'pg';
-import { config, localParts, normalizeUid, pool, q, toMinutes, tx, withDefaults, type SchoolSettings } from './core.js';
+import { config, localParts, normalizeUid, pool, q, toMinutes, tx, withDefaults, type Db, type SchoolSettings } from './core.js';
 import { enqueueNotifications } from './notify.js';
 
 export interface TapIn { event_id: string; card_uid: string; tapped_at: string }
@@ -72,7 +71,7 @@ async function ingestOne(reader: { id: string; school_id: string }, school: Scho
 }
 
 /** Rebuilds one student's attendance row for one day from that day's taps. */
-export async function recomputeDay(c: pg.PoolClient, school: School, studentId: string, day: string) {
+export async function recomputeDay(c: Db, school: School, studentId: string, day: string) {
   const s = school.settings;
   await c.query('select pg_advisory_xact_lock(hashtext($1))', [`${studentId}:${day}`]);
   const taps = await q<{ id: string; tapped_at: Date }>(c,

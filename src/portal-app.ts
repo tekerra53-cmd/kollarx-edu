@@ -1,6 +1,3 @@
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import jwt from '@fastify/jwt';
-import rateLimit from '@fastify/rate-limit';
 import { z, ZodError } from 'zod';
 import { portalHtml } from './portal-html.js';
 import { config, HttpError, hmacHex, pool, q, safeEqualHex, unseal, verifyPassword } from './core.js';
@@ -10,6 +7,7 @@ import { platformRoutes } from './platform.js';
 import { reportRoutes } from './reports.js';
 import { closeDueDays } from './engine.js';
 import { processQueue } from './notify.js';
+import { createApp } from './shim.js';
 
 export type Role = 'super_admin' | 'school_admin' | 'attendance_officer' | 'teacher' | 'parent';
 export interface Ctx { userId: string; role: Role; schoolId: string; classIds: string[] | null }
@@ -24,7 +22,7 @@ const uuid = z.string().uuid();
  * Every school route reads req.ctx.schoolId; nothing takes a school id from the URL or body.
  */
 export function guard(...roles: Role[]) {
-  return async (req: FastifyRequest) => {
+  return async (req: any) => {
     let claims: { sub: string };
     try { claims = await req.jwtVerify(); } catch { throw new HttpError(401, 'Not signed in'); }
     const [u] = await q(pool,
@@ -49,16 +47,16 @@ export function guard(...roles: Role[]) {
 /** For school-scoped routes: a super admin must name the school they are acting in. */
 export function inSchool(...roles: Role[]) {
   const g = guard('super_admin', ...roles);
-  return async (req: FastifyRequest) => {
+  return async (req: any) => {
     await g(req);
     if (!req.ctx.schoolId) throw new HttpError(400, 'x-school-id header required for platform administrators');
   };
 }
 
-export async function buildApp(fastifyFactory: typeof Fastify = Fastify): Promise<FastifyInstance> {
-  const app = fastifyFactory({ logger: process.env.NODE_ENV === 'test' || process.env.WORKERS ? false : { level: 'info' }, bodyLimit: 8 * 1024 * 1024, trustProxy: true, pluginTimeout: 120_000 });
-  await app.register(jwt, { secret: config.jwtSecret, sign: { expiresIn: '8h' } });
-  await app.register(rateLimit, { global: false });
+export function buildApp(): any {
+  const app = createApp();
+  app.useJwt({ secret: config.jwtSecret, sign: { expiresIn: '8h' } });
+  app.useRateLimit({ global: false });
   app.decorateRequest('ctx', null as any);
 
   app.setErrorHandler((err: any, _req, reply) => {
@@ -86,13 +84,13 @@ export async function buildApp(fastifyFactory: typeof Fastify = Fastify): Promis
   });
 
   // ---------- reader device API (machine identity, HMAC-signed) ----------
-  await app.register(async (r) => {
+  app.register(async (r) => {
     r.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
       req.rawBody = body as string;
       try { done(null, JSON.parse(body as string)); } catch { done(new HttpError(400, 'Invalid JSON') as any); }
     });
 
-    async function authReader(req: FastifyRequest) {
+    async function authReader(req: any) {
       const id = String(req.headers['x-reader-id'] ?? '');
       const ts = Number(req.headers['x-timestamp']);
       const sig = String(req.headers['x-signature'] ?? '');
@@ -141,9 +139,9 @@ export async function buildApp(fastifyFactory: typeof Fastify = Fastify): Promis
     });
   });
 
-  await app.register(platformRoutes, { prefix: '/api/platform' });
-  await app.register(schoolRoutes, { prefix: '/api' });
-  await app.register(reportRoutes, { prefix: '/api' });
+  app.register(platformRoutes, { prefix: '/api/platform' });
+  app.register(schoolRoutes, { prefix: '/api' });
+  app.register(reportRoutes, { prefix: '/api' });
   app.get('/healthz', async () => ({ ok: true }));
   app.get('/api/cron/maintenance', async (req, reply) => {
     const expected = process.env.CRON_SECRET;

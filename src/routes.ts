@@ -1,9 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import type pg from 'pg';
 import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
-import { audit, config, hashPassword, HttpError, localParts, newSecret, normalizeUid, pool, q, seal, tx, withDefaults } from './core.js';
+import { audit, config, hashPassword, HttpError, localParts, newSecret, normalizeUid, pool, q, seal, tx, withDefaults, type Db } from './core.js';
 import { inSchool, type Ctx } from './portal-app.js';
 import { loadSchool } from './engine.js';
 
@@ -21,7 +20,7 @@ export function classScope(ctx: Ctx, column: string, params: unknown[]): string 
   return `${column} = any($${params.length}::uuid[])`;
 }
 
-async function assertStudentLimit(c: pg.PoolClient | pg.Pool, schoolId: string, adding: number) {
+async function assertStudentLimit(c: Db, schoolId: string, adding: number) {
   const [r] = await q(c,
     `select p.student_limit, (select count(*)::int from students where school_id = s.id and status in ('active','suspended')) as n
      from schools s join plans p on p.id = s.plan_id where s.id = $1`, [schoolId]);
@@ -34,7 +33,7 @@ const studentIn = z.object({
   guardian: z.object({ full_name: z.string().min(2), phone: z.string().min(7).max(20).nullish(), email: z.string().email().nullish(), relationship: z.string().nullish() }).optional(),
 });
 
-async function createStudent(c: pg.PoolClient, schoolId: string, s: z.infer<typeof studentIn>) {
+async function createStudent(c: Db, schoolId: string, s: z.infer<typeof studentIn>) {
   const [row] = await q(c, 'insert into students (school_id, student_no, full_name, class_id, photo_url) values ($1,$2,$3,$4,$5) returning id',
     [schoolId, s.student_no, s.full_name, s.class_id ?? null, s.photo_url ?? null]);
   if (s.guardian) {

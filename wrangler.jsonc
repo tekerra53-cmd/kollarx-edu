@@ -4,6 +4,9 @@
   "main": "src/server.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "de93e337d7c3415da087b1e78f05734b" }
+  ],
   "triggers": {
     "crons": ["*/5 * * * *"]
   }

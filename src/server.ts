@@ -1,42 +1,50 @@
-// Cloudflare Workers entrypoint. Fastify is built lazily and served via inject().
-// NOTE: Fastify's avvio plugin boot does not advance under this Workers runtime,
-// so app.ready() deadlocks here. This entry is kept for reference; the app runs
-// reliably on Node (npm run dev / start). See README for the deployment note.
-import { buildApp } from './portal-app.js';
-
-let appPromise: Promise<any> | undefined;
-function getApp(env: any) {
+// Cloudflare Workers entrypoint. Hono serves requests natively (no avvio boot).
+// The app is imported lazily (after env is applied) so core.ts picks up the
+// Hyperdrive connection string. Cloudflare also populates process.env from secrets.
+function applyEnv(env: any) {
   for (const [k, v] of Object.entries(env ?? {})) {
     if (typeof v === 'string') { try { if (process.env[k] === undefined) process.env[k] = v; } catch { /* read-only */ } }
   }
-  if (env?.HYPERDRIVE?.connectionString) { try { process.env.DATABASE_URL = env.HYPERDRIVE.connectionString; } catch { /* read-only */ } }
+  // Hyperdrive provides a managed, pooled connection string.
+  if (env?.HYPERDRIVE?.connectionString) {
+    try { process.env.DATABASE_URL = env.HYPERDRIVE.connectionString; process.env.DATABASE_SSL = ''; } catch { /* read-only */ }
+  }
   try { process.env.WORKERS = '1'; } catch { /* read-only */ }
-  appPromise ??= buildApp();
-  return appPromise;
+}
+
+import { makeSql, requestSql } from './core.js';
+
+let app: any;
+async function getApp(env: any) {
+  if (!app) {
+    applyEnv(env);
+    // core.ts reads DATABASE_URL at import time; applyEnv has now set the Hyperdrive
+    // connection string, so this dynamic import picks it up.
+    const { buildApp } = await import('./portal-app.js');
+    app = buildApp();
+  }
+  return app;
 }
 
 export default {
-  async fetch(request: Request, env: any, _ctx: any) {
+  async fetch(request: Request, env: any, ctx: any) {
     const app = await getApp(env);
-    await app.ready();
-    const url = new URL(request.url);
-    const headers: Record<string, string> = {};
-    request.headers.forEach((value, key) => { headers[key] = value; });
-    let payload: string | undefined;
-    if (request.method !== 'GET' && request.method !== 'HEAD') payload = await request.text();
-    const res = await app.inject({ method: request.method, url: url.pathname + url.search, headers, payload });
-    const responseHeaders = new Headers();
-    for (const [key, value] of Object.entries(res.headers)) {
-      if (value === undefined) continue;
-      if (Array.isArray(value)) value.forEach((v) => responseHeaders.append(key, String(v)));
-      else responseHeaders.set(key, String(value));
+    // A Postgres connection belongs to the request context that opened it. Open a
+    // fresh one per request and close it after the response so it never crosses into
+    // another request (which Workers cancels as a cross-context promise resolution).
+    const sql = makeSql(process.env.DATABASE_URL);
+    try {
+      return await requestSql.run(sql, () => app.hono.fetch(request, env, ctx));
+    } finally {
+      ctx.waitUntil(sql.end());
     }
-    return new Response((res.rawPayload ?? res.body ?? '') as any, { status: res.statusCode, headers: responseHeaders });
   },
   async scheduled(_controller: any, env: any, _ctx: any) {
-    const app = await getApp(env);
-    await app.ready();
-    const [{ processQueue }, { closeDueDays }] = await Promise.all([import('./notify.js'), import('./engine.js')]);
+    await getApp(env);
+    const [{ processQueue }, { closeDueDays }] = await Promise.all([
+      import('./notify.js'),
+      import('./engine.js'),
+    ]);
     const notifications = await processQueue();
     await closeDueDays();
     console.log('maintenance', { notifications });

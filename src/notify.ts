@@ -1,6 +1,5 @@
-import type pg from 'pg';
 import nodemailer, { type Transporter } from 'nodemailer';
-import { config, localParts, pool, q, type Db, type SchoolSettings } from './core.js';
+import { config, localParts, pool, q, tx, type Db, type SchoolSettings } from './core.js';
 
 export const defaultTemplates: Record<string, string> = {
   check_in: '{school}: {student} arrived at school at {time} on {date}.',
@@ -12,7 +11,7 @@ const render = (tpl: string, vars: Record<string, string>) => tpl.replace(/\{(\w
 
 /** Writes to the outbox inside the attendance transaction; sending happens in the worker. */
 export async function enqueueNotifications(
-  c: pg.PoolClient, school: { id: string; name: string; timezone: string; settings: SchoolSettings },
+  c: Db, school: { id: string; name: string; timezone: string; settings: SchoolSettings },
   studentId: string, day: string, event: 'check_in' | 'late' | 'check_out', at: Date,
 ) {
   if (!school.settings.notify[event]) return;
@@ -74,10 +73,8 @@ export const senders: Record<string, Sender> = {
 };
 
 /** Sends queued notifications. Multiple workers are safe (SKIP LOCKED). Retries up to 5 times. */
-export async function processQueue(limit = 50, db: Db = pool): Promise<number> {
-  const c = await pool.connect();
-  try {
-    await c.query('begin');
+export async function processQueue(limit = 50, _db: Db = pool): Promise<number> {
+  return tx(async (c) => {
     const rows = await q(c, `select * from notifications where status = 'queued' order by created_at limit $1 for update skip locked`, [limit]);
     for (const n of rows) {
       try {
@@ -87,12 +84,6 @@ export async function processQueue(limit = 50, db: Db = pool): Promise<number> {
         await c.query(`update notifications set attempts = attempts + 1, error = $2, status = case when attempts + 1 >= 5 then 'failed' else 'queued' end where id = $1`, [n.id, String(e.message ?? e).slice(0, 500)]);
       }
     }
-    await c.query('commit');
     return rows.length;
-  } catch (e) {
-    await c.query('rollback');
-    throw e;
-  } finally {
-    c.release();
-  }
+  });
 }
