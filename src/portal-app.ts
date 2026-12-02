@@ -2,7 +2,6 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import fs from 'node:fs';
-import path from 'node:path';
 import { z, ZodError } from 'zod';
 import { config, HttpError, hmacHex, pool, q, safeEqualHex, unseal, verifyPassword } from './core.js';
 import { ingestBatch } from './engine.js';
@@ -153,7 +152,10 @@ export async function buildApp(fastifyFactory: typeof Fastify = Fastify): Promis
     return { ok: true, notifications };
   });
   app.get('/', async (_req, reply) => {
-    return reply.type('text/html; charset=utf-8').send(fs.readFileSync(path.resolve('web/index.html'), 'utf8'));
+    let html: string;
+    try { html = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'); }
+    catch { html = '<!doctype html><title>KollraX Edu</title><h1>KollraX Edu API</h1>'; }
+    return reply.type('text/html; charset=utf-8').send(html);
   });
   return app;
 }
