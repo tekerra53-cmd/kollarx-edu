@@ -1,6 +1,4 @@
 import type { FastifyInstance } from 'fastify';
-import ExcelJS from 'exceljs';
-import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import { localParts, pool, q } from './core.js';
 import { inSchool } from './portal-app.js';
@@ -78,6 +76,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const name = `attendance_${f.from}_to_${f.to}`;
 
     if (f.format === 'xlsx') {
+      const { default: ExcelJS } = await import('exceljs');
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('Attendance');
       ws.addRow([`${school.name} — attendance ${f.from} to ${f.to}`]).font = { bold: true, size: 13 };
@@ -91,6 +90,7 @@ export async function reportRoutes(app: FastifyInstance) {
         .header('content-disposition', `attachment; filename="${name}.xlsx"`).send(Buffer.from(buf));
     }
 
+    const { default: PDFDocument } = await import('pdfkit');
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36 });
     const chunks: Buffer[] = [];
     doc.on('data', (c) => chunks.push(c));

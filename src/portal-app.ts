@@ -56,7 +56,7 @@ export function inSchool(...roles: Role[]) {
 }
 
 export async function buildApp(fastifyFactory: typeof Fastify = Fastify): Promise<FastifyInstance> {
-  const app = fastifyFactory({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, bodyLimit: 8 * 1024 * 1024, trustProxy: true });
+  const app = fastifyFactory({ logger: process.env.NODE_ENV === 'test' || process.env.WORKERS ? false : { level: 'info' }, bodyLimit: 8 * 1024 * 1024, trustProxy: true, pluginTimeout: 120_000 });
   await app.register(jwt, { secret: config.jwtSecret, sign: { expiresIn: '8h' } });
   await app.register(rateLimit, { global: false });
   app.decorateRequest('ctx', null as any);
