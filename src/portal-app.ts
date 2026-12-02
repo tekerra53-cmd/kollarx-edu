@@ -150,7 +150,7 @@ export function buildApp(): any {
     return { ok: true, notifications };
   });
   app.get('/', async (_req, reply) => {
-    return reply.type('text/html; charset=utf-8').send(portalHtml);
+    return reply.header('Cache-Control', 'no-store, must-revalidate').type('text/html; charset=utf-8').send(portalHtml);
   });
   return app;
 }
