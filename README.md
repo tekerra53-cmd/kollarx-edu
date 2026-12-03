@@ -105,5 +105,5 @@ Any device that can do HTTPS and HMAC-SHA256 can be a reader, which is what keep
 2. Reader clocks: a reader that boots offline with a wrong clock stamps wrong times. Use hardware with a battery-backed RTC, or do not accept taps until the first server contact.
 3. Confirm the Termii request format and sender-ID/DND registration on your own account; the driver was written from documentation memory and has not sent a live SMS.
 4. Run behind HTTPS (Caddy or nginx), set real `JWT_SECRET` and `APP_KEY`, and schedule `pg_dump` backups off the server.
-5. Children's data: get NDPA advice before the pilot. At minimum: written parental consent, a privacy notice, a data-processing agreement with each school, and a retention period for attendance history.
+5. Children's data: get NDPA advice before the pilot. Review and finalize the portal's draft privacy, cookie and terms notices; document parental consent or another legal basis, a data-processing agreement with each school, and a retention period for attendance history.
 6. NTAG213 UIDs can be cloned with a phone. That is tolerable for attendance and not for the Phase 3 wallet; plan NTAG 424 DNA or DESFire cards before any money touches a card.
