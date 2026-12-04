@@ -5,7 +5,8 @@
 //   READER_ID=... READER_SECRET=... SERVER_URL=https://api.example.com node agent.mjs --pcsc
 //   ... node agent.mjs --stdin      (keyboard-wedge readers, or type/pipe UIDs to simulate taps)
 //
-// Needs Node 20+. --pcsc additionally needs `npm i nfc-pcsc` and the PC/SC service (pcscd on Linux).
+// Needs Node 20+. --pcsc additionally needs `npm i pcsc-mini` and the PC/SC service (pcscd on Linux, winscard on Windows).
+// On Windows: pcsc-mini includes prebuilt binaries; no Visual Studio needed.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -79,15 +80,33 @@ async function sync() {
 }
 
 if (process.argv.includes('--pcsc')) {
-  const { NFC } = await import('nfc-pcsc');
-  const nfc = new NFC();
-  nfc.on('reader', (reader) => {
-    console.log(`reader attached: ${reader.reader.name}`);
-    reader.on('card', (card) => recordTap(card.uid));
-    reader.on('error', (e) => console.error('reader error', e.message));
-    reader.on('end', () => console.warn('reader detached'));
+  const { Client, CardMode, ReaderStatus } = await import('pcsc-mini');
+  const client = new Client();
+  client.on('reader', (reader) => {
+    console.log(`reader attached: ${reader}`);
+    let card = null;
+    reader.on('change', async (status, atr) => {
+      if (!status.has(ReaderStatus.PRESENT)) return;
+      if (status.hasAny(ReaderStatus.MUTE, ReaderStatus.IN_USE)) return;
+      try {
+        card = await reader.connect(CardMode.SHARED);
+        const state = await card.state();
+        const uid = Array.from(state.atr).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join('');
+        recordTap(uid);
+      } catch (e) {
+        console.error('card read error', e.message);
+      }
+    });
+    reader.on('disconnect', () => {
+      if (card) {
+        card.disconnect().catch(() => {});
+        card = null;
+      }
+      console.warn('reader detached');
+    });
   });
-  nfc.on('error', (e) => console.error('pcsc error', e.message));
+  client.on('error', (e) => console.error('pcsc error', e.message));
+  client.start();
 } else if (process.argv.includes('--stdin')) {
   console.log('Type or scan a card UID and press Enter.');
   readline.createInterface({ input: process.stdin }).on('line', recordTap);

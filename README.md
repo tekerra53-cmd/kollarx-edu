@@ -36,6 +36,10 @@ Do not put the database password or application keys in Git; configure them as s
    notifications and close absent days.
 6. Local Worker preview: `npm run cf:dev` (reads secrets from `.dev.vars`).
 
+The legacy `kollarx-edu.tekerra53.workers.dev` address redirects to the canonical
+`kollrax-edu.tekerra53.workers.dev` deployment. Deploy that redirect separately with
+`npx wrangler deploy --config wrangler-redirect.jsonc`.
+
 Regenerate the bundled portal after editing `web/index.html`: `npm run bundle:web`.
 The application connects with one pooled connection per warm isolate. For heavy production
 traffic, add a Hyperdrive binding (`HYPERDRIVE`) and the Worker will use its connection string
